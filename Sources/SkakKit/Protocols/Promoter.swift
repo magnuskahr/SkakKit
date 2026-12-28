@@ -1,3 +1,5 @@
-protocol Promoter {
-    func choose(between: [Piece]) -> Piece
+import Foundation
+
+public protocol Promoter {
+    func choose(between promotions: [Piece]) -> Piece
 }

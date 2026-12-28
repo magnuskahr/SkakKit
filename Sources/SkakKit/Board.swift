@@ -1,7 +1,7 @@
 import Foundation
 
-extension [Piece : Bitboard] {
-    static var classical: Self {
+extension [Piece: Bitboard] {
+    public static var classical: Self {
         [
             .whitePawn: 0xFF00,
             .blackPawn: 0xFF000000000000,
@@ -25,41 +25,50 @@ extension [Piece : Bitboard] {
 }
 
 /// A board is a representation  of a game state, it does not contain any game logic and should be used visely
-struct Board {
-    
-    private(set) var bitboards: [Piece: Bitboard]
+public struct Board {
 
-    init(bitboards: [Piece : Bitboard] = .classical) {
+    public private(set) var bitboards: [Piece: Bitboard]
+
+    public init(bitboards: [Piece : Bitboard] = .classical) {
         self.bitboards = bitboards
     }
-    
-    mutating func perform(move: Move) -> Bool {
-        
+
+    /// All occupied squares on the board.
+    public var occupiedSquares: Bitboard {
+        bitboards.values.reduce(0) { $0 | $1 }
+    }
+
+    @discardableResult
+    public mutating func perform(move: Move) -> Bool {
+        guard move.from != move.to else {
+            return false
+        }
+
         guard let piece = piece(at: move.from) else {
             return false
         }
-        
+
         clear(at: move.from)
         clear(at: move.to)
-        
+
         place(piece: piece, at: move.to)
-        
+
         return true
     }
-    
-    func piece(at position: Position) -> Piece? {
+
+    public func piece(at position: Position) -> Piece? {
         bitboards.first {
             $0.value.occupied(at: position)
         }
         .map(\.key)
     }
-    
-    mutating func clear(at position: Position) {
-        for key in bitboards.keys {
+
+    public mutating func clear(at position: Position) {
+        for key in Array(bitboards.keys) {
             bitboards[key]?.clear(position)
         }
     }
-    
+
     /// Places the piece at the position
     ///
     /// Marks the bitboard, representing to the piece, at the given position at being occupied.
@@ -68,25 +77,25 @@ struct Board {
     /// - Parameters:
     ///   - piece: piece to be placed
     ///   - position: position to place
-    mutating func place(piece: Piece, at position: Position) {
-        bitboards[piece]?.mark(position)
+    public mutating func place(piece: Piece, at position: Position) {
+        var board = bitboards[piece] ?? Bitboard()
+        board.mark(position)
+        bitboards[piece] = board
     }
-    
-    mutating func place(piece: PieceIdentifier, as color: Color, at position: Position) {
-        if let key = key(of: piece, as: color) {
-            place(piece: key, at: position)
-        }
+
+    public mutating func place(piece: PieceIdentifier, as color: Color, at position: Position) {
+        place(piece: Piece(color: color, identifier: piece), at: position)
     }
-    
-    mutating func key(of identifier: PieceIdentifier, as color: Color) -> Piece? {
+
+    public func key(of identifier: PieceIdentifier, as color: Color) -> Piece? {
         bitboards.keys.first {
             $0.identifier == identifier && $0.color == color
         }
     }
-    
-    var ascii: String {
+
+    public var ascii: String {
         var board = String()
-        
+
         for rank in Rank.allCases.reversed() {
             for file in File.allCases {
                 let position = Position(file: file, rank: rank)
@@ -94,13 +103,13 @@ struct Board {
                     .filter { $0.value.occupied(at: position) }
                     .map(\.key.representation)
                     .first ?? " "
-                
+
                 board += representation
             }
             board += "\n"
         }
-        
+
         return board
     }
-    
+
 }
