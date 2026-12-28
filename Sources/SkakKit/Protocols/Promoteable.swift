@@ -1,5 +1,5 @@
 import Foundation
 
-protocol Promoteable {
+public protocol Promoteable {
     var promotions: [PieceIdentifier] { get }
 }

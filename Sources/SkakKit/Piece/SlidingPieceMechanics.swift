@@ -1,18 +1,6 @@
 protocol SlidingPieceMechanics: PieceMechanics { }
 
 extension SlidingPieceMechanics {
-    /// Returns a bitboard with the possible slidings to the right from a isolated bitboard. If the provided isolation does not represent a isolated piece, nil will be returned.
-    func rightSlidings(on board: Bitboard, from isolated: Bitboard) -> Bitboard? {
-        guard isolated.pieceCount == 1 else {
-            return nil
-        }
-        
-        let occupiens = board & ~Bitboard(rawValue: isolated.rawValue * 2)
-        let attack = board ^ occupiens
-        
-        return attack
-    }
-    
     /// Find the possible attacks on a rank.
     ///
     /// So given the following board, where R is the white rook and ? is some undefined piece:
@@ -43,72 +31,84 @@ extension SlidingPieceMechanics {
     /// * To the right of the ? is not reachable
     ///
     /// - Parameters:
-    ///   - occupied: bitboard with occupiens
+    ///   - occupied: bitboard with occupiers
     ///   - attackers: bitboard with attackers
     /// - Returns: bitboard with sliding rank attacks
     func rankAttacks(occupied: Bitboard, attackers: Bitboard) -> Bitboard {
-        let left = hyperbola(occupied: occupied, attackers: attackers)
-        
-        // Hyperbola works only to the left in the binary sequence (right on the board), so we use horizontal mirrored boards
-        let right = hyperbola(
-            occupied: occupied.horizontalMirrored(),
-            attackers: attackers.horizontalMirrored())
-            .horizontalMirrored()
-        
-        return left | right
+        slidingAttacks(
+            occupied: occupied,
+            attackers: attackers,
+            directions: [(1, 0), (-1, 0)]
+        )
     }
-    
+
     func fileAttacks(occupied: Bitboard, attackers: Bitboard) -> Bitboard {
-        // Hyperbola works only to the left in the binary sequence (right on the board), so we use rotated boards
-
-        let up = hyperbola(
-            occupied: occupied.turnedClockwise(),
-            attackers: attackers.turnedClockwise()
-        ).turnedCounterClockwise()
-
-        let down = hyperbola(
-            occupied: occupied.turnedCounterClockwise(),
-            attackers: attackers.turnedCounterClockwise()
-        ).turnedClockwise()
-
-        return up | down
+        slidingAttacks(
+            occupied: occupied,
+            attackers: attackers,
+            directions: [(0, 1), (0, -1)]
+        )
     }
-    
-    func diagonalAttacks(occupied: Bitboard, attackers: Bitboard, mask: Bitboard) -> Bitboard {
-        let isolated = attackers.isolatedPieces()
-        return 0
+
+    func diagonalAttacks(occupied: Bitboard, attackers: Bitboard) -> Bitboard {
+        slidingAttacks(
+            occupied: occupied,
+            attackers: attackers,
+            directions: [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+        )
     }
-    
-    /// Hyperbola Quintessence
-    /// Returns bitboard with reachable + attacking squares to the left of the binary sequence (but right on the board) by sliding
-    ///
-    /// Based on https://www.chessprogramming.org/Hyperbola_Quintessence#Generalized_Set-wise_Attacks
+
+    /// Hyperbola Quintessence-style ray attacks toward the right side of the board.
+    /// This implementation walks each attacker's ray individually, which avoids
+    /// cross-rank carry/overflow bugs when several attackers share a bitboard.
     ///
     /// - Parameters:
-    ///   - occupied: the board with pieces that can be captured
+    ///   - occupied: the board with pieces that can block or be captured
     ///   - attackers: the board to find attacking squares of
-    /// - Returns: A bitboard with reachable squares to the left of the attackers limited by the occupiers
+    /// - Returns: A bitboard with reachable squares to the right on the board, limited by occupiers
     func hyperbola(occupied: Bitboard, attackers: Bitboard) -> Bitboard {
-        let mask: Bitboard = Bitboard.Masks.fileA
-
-        let overflowProtectedOccupiers = occupied | mask
-        let upto = attackers << 1 // attackers * 2
-
-        let gapFilled: Bitboard = {
-            if upto > overflowProtectedOccupiers {
-                let H8 = Bitboard(marked: Position(file: .H, rank: .eight))
-                let maxOverflowProtection = overflowProtectedOccupiers | H8
-                let gap = Bitboard(rawValue: maxOverflowProtection.rawValue - upto.rawValue)
-                return gap | H8
-            } else {
-                return Bitboard(rawValue: overflowProtectedOccupiers.rawValue - upto.rawValue)
-            }
-        }()
-        
-        // (o ^ ((o | right) - 2*r) & ~right
-        // (r = rooks, o = occupied)
-        
-        let attack = (occupied ^ gapFilled) & ~mask
-        return attack
+        slidingAttacks(
+            occupied: occupied,
+            attackers: attackers,
+            directions: [(1, 0)]
+        )
     }
+}
+
+/// Generates sliding attacks one attacker at a time.
+/// Attacker bits in `occupied` are ignored so callers can pass either full occupancy
+/// or occupancy with the attackers already removed.
+private func slidingAttacks(
+    occupied: Bitboard,
+    attackers: Bitboard,
+    directions: [(Int, Int)]
+) -> Bitboard {
+    let blockers = occupied & ~attackers
+    var result: UInt64 = 0
+    var remaining = attackers.rawValue
+
+    while remaining != 0 {
+        let square = remaining.trailingZeroBitCount
+        remaining &= remaining - 1
+
+        let startFile = square % 8
+        let startRank = square / 8
+
+        for (fileDelta, rankDelta) in directions {
+            var file = startFile + fileDelta
+            var rank = startRank + rankDelta
+
+            while (0..<8).contains(file) && (0..<8).contains(rank) {
+                let bit: UInt64 = 1 << (rank * 8 + file)
+                result |= bit
+                if blockers.rawValue & bit != 0 {
+                    break
+                }
+                file += fileDelta
+                rank += rankDelta
+            }
+        }
+    }
+
+    return Bitboard(rawValue: result)
 }

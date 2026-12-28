@@ -1,7 +1,9 @@
-enum PieceIdentifier: Hashable {
+import Foundation
+
+public enum PieceIdentifier: Hashable, CaseIterable {
     case pawn, rook, bishop, knight, king, queen
-    
-    var representation: String {
+
+    public var representation: String {
         switch self {
         case .bishop: return "b"
         case .rook: return "r"
